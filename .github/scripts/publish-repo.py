@@ -35,14 +35,17 @@ current_sha_short = current_sha[:7]
 # from the source tree, which a diff against the empty tree can't see.
 full_rebuild = sys.argv[3] == "true"
 
-# The first publish after moving from the old index.min.json layout has no index.json yet:
-# start from an empty index.
+# The first publish after moving from the old Inspector layout finds either no index.json
+# or one in the old format (a JSON list of extensions): start from an empty index then.
 index_json_path = REPO_DIR.joinpath("index.json")
+remote_proto = index_pb2.Index()
 if index_json_path.exists():
-    with index_json_path.open() as f:
-        remote_proto = json_format.Parse(f.read(), index_pb2.Index())
-else:
-    remote_proto = index_pb2.Index()
+    with index_json_path.open(encoding="utf-8") as f:
+        remote_index = json.load(f)
+    if isinstance(remote_index, dict):
+        json_format.ParseDict(remote_index, remote_proto)
+    else:
+        print("index.json is in the old format, starting from an empty index")
 
 remote_extensions = {
     ext.packageName: ext for ext in remote_proto.extensionList.extensions
