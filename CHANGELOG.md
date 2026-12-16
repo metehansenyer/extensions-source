@@ -14,10 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI workflow and scripts replaced with upstream's (`publish-repo.py`, `find-base-sha.py`, `cleanup-releases.py`), adapted to this repository.
 - 'Vortex Scans' moved from `src/en/arvenscans` to `src/en/vortexscans` (package name unchanged).
 - All version codes set to (previous value + 1).
+- `lib/` and `lib-multisrc/` now mirror upstream completely, including themes not used by any extension. Only extensions under `src/` are curated. Newly added themes start at `baseVersionCode = 1`.
 
 ### Removed
 - Dead or merged sources removed upstream: 'Asura Scans TR', 'Manga Şehri', 'Manga Şehri.net', 'MangaGezgini', 'Rüya Manga.net' (merged into 'Rüya Manga').
-- Libraries and multisrc themes no longer present upstream.
+- Libraries and multisrc themes no longer present upstream (`cookieinterceptor`, `cryptoaes`, `randomua`, `seedrandom`, `zipinterceptor`; `comicaso`, `gmanga`, `gravureblogger`, `hotcomics`, `lectormoe`, `madtheme`, `paprika`, `peachscan`, `scanr`, `spicytheme`, `stalkercms`, `yuyu`).
 
 ---
 
