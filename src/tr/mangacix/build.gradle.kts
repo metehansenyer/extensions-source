@@ -1,0 +1,20 @@
+import io.github.keiyoushi.gradle.api.ContentWarning
+
+plugins {
+    alias(kei.plugins.extension)
+}
+
+keiyoushi {
+    name = "MangaciX"
+    versionCode = 4
+    contentWarning = ContentWarning.MIXED
+
+    source {
+        baseUrl = "https://mangacix.net"
+        lang = "tr"
+    }
+
+    deeplink {
+        path("/books/..*")
+    }
+}

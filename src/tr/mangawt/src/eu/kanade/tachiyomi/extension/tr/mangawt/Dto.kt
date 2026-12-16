@@ -1,0 +1,94 @@
+package eu.kanade.tachiyomi.extension.tr.mangawt
+
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.utils.tryParse
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.time.Instant
+
+@Serializable
+class MangaListResponse(
+    val mangas: List<MangaDto>,
+    val page: Int,
+    val pages: Int,
+)
+
+@Serializable
+class MangaDto(
+    @SerialName("_id") val id: String,
+    val slug: String,
+    private val title: String,
+    private val coverUrl: String,
+    private val type: String? = null,
+    private val status: String? = null,
+    private val genres: List<String> = emptyList(),
+    private val author: String? = null,
+    private val artist: String? = null,
+    private val description: String? = null,
+    private val altTitles: List<String> = emptyList(),
+    val chapters: List<ChapterDto> = emptyList(),
+) {
+    fun toSManga() = SManga.create().apply {
+        url = slug
+        title = this@MangaDto.title
+        thumbnailUrl = coverUrl
+        author = this@MangaDto.author?.ifBlank { null }
+        artist = this@MangaDto.artist?.ifBlank { null }
+        genres = buildList {
+            type?.let(::add)
+            addAll(this@MangaDto.genres)
+        }
+        description = buildString {
+            this@MangaDto.description?.let { append(it.trim()) }
+            if (this@MangaDto.altTitles.isNotEmpty()) {
+                if (isNotEmpty()) append("\n\n")
+                append("Alternatif isimler: ")
+                append(this@MangaDto.altTitles.joinToString())
+            }
+        }.ifBlank { null }
+        status = when (this@MangaDto.status) {
+            "ongoing" -> SManga.Status.ONGOING
+            "completed" -> SManga.Status.COMPLETED
+            "hiatus" -> SManga.Status.ON_HIATUS
+            else -> SManga.Status.UNKNOWN
+        }
+    }
+}
+
+@Serializable
+class ChapterDto(
+    @SerialName("_id") private val id: String,
+    val number: Float,
+    private val title: String,
+    private val locked: Boolean = false,
+    private val lockExpiresAt: String? = null,
+    private val publishAt: String? = null,
+    private val createdAt: String? = null,
+) {
+    fun toSChapter(mangaId: String, slug: String) = SChapter.create().apply {
+        url = id
+        memo = buildJsonObject {
+            put("mangaId", mangaId)
+            put("slug", slug)
+            put("number", this@ChapterDto.number.toString().removeSuffix(".0"))
+            if (locked) put("lockedUntil", Instant.tryParse(lockExpiresAt))
+        }
+        name = if (locked) "$title 🔒" else title
+        chapterNumber = this@ChapterDto.number
+        dateUpload = Instant.tryParse(publishAt ?: createdAt)
+    }
+}
+
+@Serializable
+class PageListResponse(
+    val pages: List<PageDto>,
+)
+
+@Serializable
+class PageDto(
+    val pageNumber: Int,
+    val signedUrl: String,
+)

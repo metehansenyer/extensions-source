@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.0] - 2026-12-16
 
+### Added
+- 34 Turkish sources from upstream: 'AeroToon', 'AesirScans', 'Ailura Scans', 'Amanga Planet', 'Duck Scans', 'Eski Mangalar', 'Hattori Scans', 'KazeScans', 'Koreli Manga', 'Limon Manga', 'Manga Bahçesi', 'Manga Diyarı', 'Manga Kulesi', 'Manga Kütüphanem', 'Manga Portalı', 'Manga Ruhu', 'Manga Tepesi', 'MangaciX', 'MangaMAC', 'MangaWT', 'Merlin Manga', 'Nemesis scans', 'OtakuAngel', 'Paradox Scans', 'Piescans', 'Saç Güzellik', 'Seitoon', 'Shadow Çeviri', 'Slept Manga', 'TonizuToon', 'Toontaku', 'Türkçe Manga Oku', 'WebtoonOku', 'Ücra Çizgi Roman'.
+
 ### Changed
 - Project base updated from [Commit bc30019](https://github.com/keiyoushi/extensions-source/commit/bc300198a7746b21bcf43040da41cfcd7421e1c1) to [Commit 0cafb09](https://github.com/keiyoushi/extensions-source/commit/0cafb090e6b8a3721f7859b9a128f1164eb1a6dd).
 - Extensions are now built against extensions-lib 1.6 with the new `keiyoushi { }` build DSL.
