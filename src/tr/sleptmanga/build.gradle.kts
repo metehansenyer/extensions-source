@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Slept Manga"
-    versionCode = 4
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
 
     source {

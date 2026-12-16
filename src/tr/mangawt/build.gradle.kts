@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "MangaWT"
-    versionCode = 57
+    versionCode = 7
     contentWarning = ContentWarning.SAFE
 
     source {

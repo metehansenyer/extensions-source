@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     name = "KazeScans"
     theme = "zeistmanga"
-    versionCode = 1
+    versionCode = 0
     contentWarning = ContentWarning.SAFE
 
     source {

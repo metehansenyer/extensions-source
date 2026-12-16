@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Nemesis scans"
-    versionCode = 2
+    versionCode = 1
     contentWarning = ContentWarning.MIXED
 
     source {

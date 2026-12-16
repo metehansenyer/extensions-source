@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Amanga Planet"
-    versionCode = 2
+    versionCode = 0
     contentWarning = ContentWarning.MIXED
     theme = "mangathemesia"
 

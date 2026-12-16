@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "TonizuToon"
-    versionCode = 3
+    versionCode = 0
     contentWarning = ContentWarning.MIXED
     theme = "madara"
 

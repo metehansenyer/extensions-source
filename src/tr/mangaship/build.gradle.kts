@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Manga Bahçesi"
-    versionCode = 2
+    versionCode = 1
     contentWarning = ContentWarning.MIXED
 
     source {

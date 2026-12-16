@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Eski Mangalar"
-    versionCode = 1
+    versionCode = 0
     contentWarning = ContentWarning.SAFE
     theme = "uzaymanga"
 

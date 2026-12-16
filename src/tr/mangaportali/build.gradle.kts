@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Manga Portalı"
-    versionCode = 5
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
 
     source {

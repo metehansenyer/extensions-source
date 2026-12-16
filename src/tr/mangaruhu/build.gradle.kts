@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     name = "Manga Ruhu"
     theme = "initmanga"
-    versionCode = 2
+    versionCode = 0
     contentWarning = ContentWarning.SAFE
 
     source {

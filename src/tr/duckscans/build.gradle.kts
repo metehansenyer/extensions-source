@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     name = "Duck Scans"
     theme = "duckscans"
-    versionCode = 1
+    versionCode = 0
     contentWarning = ContentWarning.SAFE
 
     source {

@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Hattori Scans"
-    versionCode = 6
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
 
     source {
