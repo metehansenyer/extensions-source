@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - 34 Turkish sources from upstream: 'AeroToon', 'AesirScans', 'Ailura Scans', 'Amanga Planet', 'Duck Scans', 'Eski Mangalar', 'Hattori Scans', 'KazeScans', 'Koreli Manga', 'Limon Manga', 'Manga Bahçesi', 'Manga Diyarı', 'Manga Kulesi', 'Manga Kütüphanem', 'Manga Portalı', 'Manga Ruhu', 'Manga Tepesi', 'MangaciX', 'MangaMAC', 'MangaWT', 'Merlin Manga', 'Nemesis scans', 'OtakuAngel', 'Paradox Scans', 'Piescans', 'Saç Güzellik', 'Seitoon', 'Shadow Çeviri', 'Slept Manga', 'TonizuToon', 'Toontaku', 'Türkçe Manga Oku', 'WebtoonOku', 'Ücra Çizgi Roman'.
+- 27 English sources from upstream: 'AllManga', 'Aqua Manga', 'Arven Scans', 'BatCave', 'Comix', 'DC Universe Infinite', 'Digital Comic Museum', 'Flame Comics', 'Hive Scans', 'Kayn Scans', 'Mangabat', 'Mangakakalot', 'Manganato', 'Raven Scans', 'Read Attack on Titan Shingeki no Kyojin Manga', 'Read Black Clover Manga Online', 'Read Horimiya Online', 'Read Jujutsu Kaisen Manga Online', 'Read Solo Leveling Manga Manhwa Online', 'Read The Beginning After The End Manga Online', 'Read Tokyo Ghoul Re & Tokyo Ghoul Manga Online', 'Rolia Scan', 'Tapas', 'Tower Of God Manga Online', 'VIZ', 'Webnex', 'Weeb Central'.
+- 4 multi-language sources from upstream: 'Cubari', 'GlobalComix', 'MangaFire', 'Webtoons.com'.
 - New sources start at `versionCode = 1` without a theme and `versionCode = 0` with a theme. 'MangaWT', 'Shadow Çeviri' and 'Türkçe Manga Oku' were in this repository before, so their version codes continue from (previous value + 1).
 
 ### Changed

@@ -1,0 +1,19 @@
+import io.github.keiyoushi.gradle.api.ContentWarning
+
+plugins {
+    alias(kei.plugins.extension)
+}
+
+keiyoushi {
+    name = "Hive Scans"
+    pkgName = "en.infernalvoidscans"
+    versionCode = 0
+    contentWarning = ContentWarning.SAFE
+    theme = "iken"
+
+    source {
+        baseUrl = "https://hivetoons.org"
+        lang = "en"
+        versionId = 2
+    }
+}
