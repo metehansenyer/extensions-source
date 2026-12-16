@@ -4,59 +4,91 @@ import android.content.SharedPreferences
 import androidx.preference.ListPreference
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.asObservableSuccess
-import eu.kanade.tachiyomi.network.interceptor.rateLimitHost
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.online.HttpSource
+import keiyoushi.annotation.Source
 import keiyoushi.lib.i18n.Intl
-import keiyoushi.utils.getPreferencesLazy
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.json.Json
-import okhttp3.Headers
+import keiyoushi.network.DEFAULT_CACHE_CONTROL
+import keiyoushi.network.Fetch
+import keiyoushi.network.XorInterceptor
+import keiyoushi.network.get
+import keiyoushi.network.rateLimit
+import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.decodeHex
+import keiyoushi.utils.firstInstance
+import keiyoushi.utils.firstInstanceOrNull
+import keiyoushi.utils.getPreferences
+import keiyoushi.utils.parseAs
+import keiyoushi.utils.parseAsProto
+import keiyoushi.utils.toJsonElement
+import kotlinx.serialization.json.JsonElement
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import rx.Observable
-import uy.kohesive.injekt.injectLazy
 import java.util.UUID
 
-class MangaPlus(
-    override val lang: String,
-    private val internalLang: String,
-    private val langCode: Language,
-) : HttpSource(),
+@Source
+abstract class MangaPlus :
+    KeiSource(),
     ConfigurableSource {
 
-    override val name = "MANGA Plus by SHUEISHA"
+    private val internalLangName: String
+        get() = when (lang) {
+            "en" -> "eng"
+            "es" -> "esp"
+            "fr" -> "fra"
+            "id" -> "ind"
+            "pt-BR" -> "ptb"
+            "ru" -> "rus"
+            "th" -> "tha"
+            "vi" -> "vie"
+            "de" -> "deu"
+            else -> throw IllegalStateException("Unsupported lang: $lang")
+        }
 
-    override val baseUrl = "https://mangaplus.shueisha.co.jp"
+    private val internalLangCode: Int
+        get() = when (lang) {
+            "en" -> LANGUAGE_ENGLISH
+            "es" -> LANGUAGE_SPANISH
+            "fr" -> LANGUAGE_FRENCH
+            "id" -> LANGUAGE_INDONESIAN
+            "pt-BR" -> LANGUAGE_PORTUGUESE_BR
+            "ru" -> LANGUAGE_RUSSIAN
+            "th" -> LANGUAGE_THAI
+            "vi" -> LANGUAGE_VIETNAMESE
+            "de" -> LANGUAGE_GERMAN
+            else -> throw IllegalStateException("Unsupported lang: $lang")
+        }
 
-    override val supportsLatest = true
+    private val apiUrlHost get() = API_URL.toHttpUrl().host
+    private val baseUrlHost get() = baseUrl.toHttpUrl().host
 
-    override fun headersBuilder(): Headers.Builder = Headers.Builder()
-        .add("Origin", baseUrl)
-        .add("Referer", "$baseUrl/")
-        .add("User-Agent", USER_AGENT)
-        .add("SESSION-TOKEN", UUID.randomUUID().toString())
+    private val session = UUID.randomUUID().toString()
 
-    override val client: OkHttpClient = network.client.newBuilder()
-        .addInterceptor(::imageIntercept)
-        .addInterceptor(::thumbnailIntercept)
-        .rateLimitHost(API_URL.toHttpUrl(), 1)
-        .rateLimitHost(baseUrl.toHttpUrl(), 2)
-        .build()
+    override fun OkHttpClient.Builder.configureClient() = apply {
+        addInterceptor(::sessionTokenIntercept)
+        addInterceptor(XorInterceptor { it.url.fragment?.decodeHex() })
+        rateLimit(1) { it.host == apiUrlHost }
+        rateLimit(2) { it.host == baseUrlHost }
+    }
 
-    private val json: Json by injectLazy()
+    private fun sessionTokenIntercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        if (request.url.host != apiUrlHost) return chain.proceed(request)
+        return chain.proceed(
+            request.newBuilder()
+                .header("SESSION-TOKEN", session)
+                .build(),
+        )
+    }
 
     private val intl by lazy {
         Intl(
@@ -67,278 +99,214 @@ class MangaPlus(
         )
     }
 
-    private val preferences: SharedPreferences by getPreferencesLazy()
+    private val preferences = getPreferences()
 
-    /**
-     * Private cache to find the newest thumbnail URL in case the existing one
-     * in Tachiyomi database is expired. It's also used during the chapter deeplink
-     * handling to avoid an additional request if possible.
-     */
-    private val titleCache = mutableMapOf<Int, Title>()
-    private lateinit var directory: List<Title>
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
+        val result = client.get("$API_URL/title_list/rankingV2?lang=$internalLangName&type=hottest&clang=$internalLangName", Fetch.XHR)
+            .parseAsProto<MangaPlusResponse>()
 
-    override fun fetchPopularManga(page: Int): Observable<MangasPage> = if (page == 1) {
-        client.newCall(popularMangaRequest(page))
-            .asObservableSuccess()
-            .map { popularMangaParse(it) }
-    } else {
-        Observable.just(parseDirectory(page))
-    }
-
-    override fun popularMangaRequest(page: Int) = GET("$API_URL/title_list/rankingV2?lang=$internalLang&type=hottest&clang=$internalLang&format=json", headers)
-
-    override fun popularMangaParse(response: Response): MangasPage {
-        val result = response.asMangaPlusResponse()
-
-        checkNotNull(result.success) {
-            result.error!!.langPopup(langCode)?.body ?: intl["unknown_error"]
-        }
-
-        directory = result.success.titleRankingViewV2!!.rankedTitles
+        val titles = result.successOrThrow().titleRankingView!!.rankedTitles
             .flatMap(RankedTitle::titles)
-            .filter { it.language == langCode }
-        titleCache.putAll(directory.associateBy(Title::titleId))
+            .filterByLang()
 
-        return parseDirectory(1)
+        return MangasPage(titles.map(Title::toSManga), hasNextPage = false)
     }
 
-    private fun parseDirectory(page: Int): MangasPage {
-        val pageList = directory
-            .drop((page - 1) * LISTING_ITEMS_PER_PAGE)
-            .take(LISTING_ITEMS_PER_PAGE)
-        val hasNextPage = (page + 1) * LISTING_ITEMS_PER_PAGE <= directory.size
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
+        val result = client.get("$API_URL/web/web_homeV4?lang=$internalLangName&clang=$internalLangName", Fetch.XHR)
+            .parseAsProto<MangaPlusResponse>()
 
-        return MangasPage(pageList.map(Title::toSManga), hasNextPage)
+        val webHomeView = result.successOrThrow().webHomeView!!
+        val entries = webHomeView.groups.flatMap(UpdatedTitleGroup::titles) + listOfNotNull(webHomeView.featured?.title)
+        val titles = entries
+            .sortedByDescending(UpdatedTitle::updatedAt)
+            .flatMap(UpdatedTitle::latestChapters)
+            .map(LatestChapter::title)
+            .filterByLang()
+            .map(Title::toSManga)
+
+        return MangasPage(titles, hasNextPage = false)
     }
 
-    override fun fetchLatestUpdates(page: Int): Observable<MangasPage> = if (page == 1) {
-        client.newCall(latestUpdatesRequest(page))
-            .asObservableSuccess()
-            .map { latestUpdatesParse(it) }
-    } else {
-        Observable.just(parseDirectory(page))
-    }
+    // =============================== Search ===============================
 
-    override fun latestUpdatesRequest(page: Int) = GET("$API_URL/home_v4?lang=$internalLang&clang=$internalLang&format=json", headers)
+    override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
+        val typeFilter = filters.firstInstance<TypeFilter>()
+        val genreSlug = filters.firstInstanceOrNull<GenreFilter>()?.slug.orEmpty()
 
-    override fun latestUpdatesParse(response: Response): MangasPage {
-        val result = response.asMangaPlusResponse()
+        // allV2 returns everything while v3 returns based on type filter (serializations/completed etc.)
+        val useAllTitles = query.isNotEmpty() && genreSlug.isEmpty() && typeFilter.isDefault
 
-        checkNotNull(result.success) {
-            result.error!!.langPopup(langCode)?.body ?: intl["unknown_error"]
-        }
-
-        directory =
-            result.success.homeViewV3!!
-                .groups
-                .flatMap(UpdatedTitleV2Group::titleGroups)
-                .flatMap(OriginalTitleGroup::titles)
-                .map(UpdatedTitle::title)
-                .filter { it.language == langCode }
-                .distinctBy(Title::titleId)
-
-        titleCache.putAll(directory.associateBy(Title::titleId))
-
-        return parseDirectory(1)
-    }
-
-    override fun fetchSearchManga(
-        page: Int,
-        query: String,
-        filters: FilterList,
-    ): Observable<MangasPage> {
-        if (query.startsWith("https://")) {
-            val url = query.toHttpUrl()
-            if (url.host !in listOf(
-                    "mangaplus.shueisha.co.jp",
-                    "www.mangaplus.shueisha.co.jp",
-                    "jumpg-webapi.tokyo-cdn.com",
-                    "www.jumpg-webapi.tokyo-cdn.com",
-                )
-            ) {
-                throw Exception("Unsupported url")
-            }
-            val newQuery = when {
-                url.pathSegments.firstOrNull() == "viewer" ->
-                    PREFIX_CHAPTER_ID_SEARCH + url.pathSegments[1]
-                url.pathSegments.lastOrNull() == "sns_share" ->
-                    url.queryParameter("title_id")?.let { PREFIX_ID_SEARCH + it }
-                        ?: throw Exception("Unsupported url")
-                else -> PREFIX_ID_SEARCH + url.pathSegments[1]
-            }
-            return fetchSearchManga(page, newQuery, filters)
-        }
-        return if (page == 1) {
-            client.newCall(searchMangaRequest(page, query, filters))
-                .asObservableSuccess()
-                .map { searchMangaParse(it, query) }
+        val titles = if (useAllTitles) {
+            client.get("$API_URL/title_list/allV2", Fetch.XHR).parseAsProto<MangaPlusResponse>()
+                .successOrThrow().allTitlesView!!.allTitlesGroup
+                .flatMap(AllTitlesGroup::titles)
+                .filterByLang()
         } else {
-            Observable.just(parseDirectory(page))
-        }
-    }
-
-    override fun searchMangaRequest(page: Int, query: String, filters: FilterList): Request {
-        if (query.matches(ID_SEARCH_PATTERN)) {
-            return mangaDetailsRequest(query.removePrefix(PREFIX_ID_SEARCH))
-        } else if (query.matches(CHAPTER_ID_SEARCH_PATTERN)) {
-            return pageListRequest(query.removePrefix(PREFIX_CHAPTER_ID_SEARCH))
+            client.get(allTitlesV3Url(typeFilter.type), Fetch.XHR).parseAsProto<MangaPlusResponse>()
+                .successOrThrow().allTitlesViewV3!!.titles
+                .filter { genreSlug.isEmpty() || it.genres.any { genre -> genre.slug == genreSlug } }
+                .map(AllTitlesV3Entry::title)
+                .filterByLang()
         }
 
-        return GET("$API_URL/title_list/allV2?format=json", headers)
-    }
-
-    override fun searchMangaParse(response: Response) = throw UnsupportedOperationException()
-
-    private fun searchMangaParse(response: Response, query: String): MangasPage {
-        val result = response.asMangaPlusResponse()
-
-        checkNotNull(result.success) {
-            result.error!!.langPopup(langCode)?.body ?: intl["unknown_error"]
-        }
-
-        if (result.success.titleDetailView != null) {
-            val mangaPlusTitle = result.success.titleDetailView.title
-                .takeIf { it.language == langCode }
-                ?: return MangasPage(emptyList(), hasNextPage = false)
-
-            return MangasPage(listOf(mangaPlusTitle.toSManga()), hasNextPage = false)
-        }
-
-        if (result.success.mangaViewer != null) {
-            checkNotNull(result.success.mangaViewer.titleId) { intl["chapter_expired"] }
-
-            val titleId = result.success.mangaViewer.titleId
-            val cachedTitle = titleCache[titleId]
-
-            val title = cachedTitle?.toSManga() ?: run {
-                val titleRequest = mangaDetailsRequest(titleId.toString())
-                val titleResult = client.newCall(titleRequest).execute().asMangaPlusResponse()
-
-                checkNotNull(titleResult.success) {
-                    titleResult.error!!.langPopup(langCode)?.body ?: intl["unknown_error"]
-                }
-
-                titleResult.success.titleDetailView!!
-                    .takeIf { it.title.language == langCode }
-                    ?.toSManga(intl)
-            }
-
-            return MangasPage(listOfNotNull(title), hasNextPage = false)
-        }
-
-        val allTitlesList = result.success.allTitlesViewV2!!.allTitlesGroup
-            .flatMap(AllTitlesGroup::titles)
-            .filter { it.language == langCode }
-
-        titleCache.putAll(allTitlesList.associateBy(Title::titleId))
-        directory = allTitlesList.filter { title ->
-            title.name.contains(query, ignoreCase = true) ||
+        val filtered = titles.filter { title ->
+            query.isEmpty() ||
+                title.name.contains(query, ignoreCase = true) ||
                 title.author.orEmpty().contains(query, ignoreCase = true)
         }
 
-        return parseDirectory(1)
+        return MangasPage(filtered.map(Title::toSManga), hasNextPage = false)
     }
 
-    // Remove the '#' and map to the new url format used in website.
-    override fun getMangaUrl(manga: SManga): String = baseUrl + manga.url.substring(1)
+    override val supportsFilterFetching get() = true
 
-    override fun mangaDetailsRequest(manga: SManga): Request = mangaDetailsRequest(manga.url)
-
-    private fun mangaDetailsRequest(mangaUrl: String): Request {
-        val titleId = mangaUrl.substringAfterLast("/")
-
-        return GET("$API_URL/title_detailV3?title_id=$titleId&format=json", headers)
+    override suspend fun fetchFilterData(): JsonElement {
+        val result = client.get(allTitlesV3Url(TypeFilter.DEFAULT_TYPE), Fetch.XHR).parseAsProto<MangaPlusResponse>()
+        return result.success?.allTitlesViewV3?.tags.orEmpty().toJsonElement()
     }
 
-    override fun mangaDetailsParse(response: Response): SManga {
-        val result = response.asMangaPlusResponse()
+    override fun getFilterList(data: JsonElement?): FilterList {
+        val genres = data?.parseAs<List<TagName>>().orEmpty()
+        return FilterList(
+            buildList {
+                add(TypeFilter())
+                if (genres.isNotEmpty()) {
+                    add(GenreFilter(genres))
+                }
+            },
+        )
+    }
 
-        checkNotNull(result.success) {
-            val error = result.error!!.langPopup(langCode)
+    override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
+        if (url.host !in MANGAPLUS_HOSTS) return null
 
-            when {
-                error?.subject == NOT_FOUND_SUBJECT -> intl["title_removed"]
-                !error?.body.isNullOrEmpty() -> error!!.body
-                else -> intl["unknown_error"]
-            }
-        }
+        val titleId = when {
+            url.pathSegments.firstOrNull() == "titles" -> url.pathSegments.getOrNull(1)
+            url.pathSegments.firstOrNull() == "viewer" ->
+                url.pathSegments.getOrNull(1)?.let { titleIdFromChapter(it) }
+            url.pathSegments.lastOrNull() == "sns_share" -> url.queryParameter("title_id")
+            else -> null
+        } ?: return null
 
-        val titleDetails = result.success.titleDetailView!!
-            .takeIf { it.title.language == langCode }
+        val titleDetail = getTitleDetails(titleId)
+            .takeIf { it.title.language == internalLangCode }
+            ?: return null
+
+        return titleDetail.toSManga()
+    }
+
+    override suspend fun getMangaUpdate(
+        manga: SManga,
+        chapters: List<SChapter>,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+    ): SMangaUpdate {
+        val titleDetail = getTitleDetails(manga.url.substringAfterLast("/"))
+            .takeIf { it.title.language == internalLangCode }
             ?: throw Exception(intl["not_available"])
 
-        return titleDetails.toSManga(intl)
-    }
-
-    override fun chapterListRequest(manga: SManga): Request = mangaDetailsRequest(manga.url)
-
-    override fun chapterListParse(response: Response): List<SChapter> {
-        val result = response.asMangaPlusResponse()
-
-        checkNotNull(result.success) {
-            val error = result.error!!.langPopup(langCode)
-
-            when {
-                error?.subject == NOT_FOUND_SUBJECT -> intl["title_removed"]
-                !error?.body.isNullOrEmpty() -> error!!.body
-                else -> intl["unknown_error"]
-            }
-        }
-
-        val titleDetailView = result.success.titleDetailView!!
         val subtitleOnly = preferences.subtitleOnly()
-
-        return titleDetailView.chapterList
+        val chapterList = titleDetail.chapterList
             .filterNot(Chapter::isExpired)
             .map { it.toSChapter(subtitleOnly) }
             .reversed()
+
+        return SMangaUpdate(titleDetail.toSManga(), chapterList)
     }
 
-    // Remove the '#' and map to the new url format used in website.
+    override val supportsRelatedMangas get() = true
+
+    override suspend fun getRelatedMangaList(manga: SManga): List<SManga> {
+        val genres = manga.genres.filter(String::isNotEmpty).toSet()
+        if (genres.isEmpty()) return emptyList()
+
+        val titleId = manga.url.substringAfterLast("/")
+        val result = client.get(allTitlesV3Url(TypeFilter.DEFAULT_TYPE), Fetch.XHR).parseAsProto<MangaPlusResponse>()
+
+        return result.success?.allTitlesViewV3?.titles.orEmpty()
+            .filter { entry -> entry.genres.any { it.name in genres } }
+            .map(AllTitlesV3Entry::title)
+            .filterByLang()
+            .filter { it.titleId.toString() != titleId }
+            .map(Title::toSManga)
+    }
+
+    // Remove the '#' and map to the url format used on the website.
+    override fun getMangaUrl(manga: SManga): String = baseUrl + manga.url.substring(1)
+
     override fun getChapterUrl(chapter: SChapter): String = baseUrl + chapter.url.substring(1)
 
-    override fun pageListRequest(chapter: SChapter): Request {
+    override suspend fun getPageList(chapter: SChapter): List<Page> {
         val chapterId = chapter.url.substringAfterLast("/")
+        val result = client.get(mangaViewerUrl(chapterId), Fetch.XHR).parseAsProto<MangaPlusResponse>()
 
-        return pageListRequest(chapterId)
-    }
-
-    private fun pageListRequest(chapterId: String): Request {
-        val url = "$API_URL/manga_viewer".toHttpUrl().newBuilder()
-            .addQueryParameter("chapter_id", chapterId)
-            .addQueryParameter("split", if (preferences.splitImages()) "yes" else "no")
-            .addQueryParameter("img_quality", preferences.imageQuality())
-            .addQueryParameter("format", "json")
-            .toString()
-
-        return GET(url, headers)
-    }
-
-    override fun pageListParse(response: Response): List<Page> {
-        val result = response.asMangaPlusResponse()
-
-        checkNotNull(result.success) {
-            val error = result.error!!.langPopup(langCode)
-
+        val viewer = result.successOrThrow { error ->
             when {
                 error?.subject == NOT_FOUND_SUBJECT -> intl["chapter_expired"]
-                !error?.body.isNullOrEmpty() -> error!!.body
+                !error?.body.isNullOrEmpty() -> error.body
                 else -> intl["unknown_error"]
             }
-        }
+        }.mangaViewer!!
 
-        return result.success.mangaViewer!!.pages
+        val viewToken = viewer.viewToken.orEmpty()
+
+        return viewer.pages
             .mapNotNull(MangaPlusPage::mangaPage)
             .mapIndexed { i, page ->
-                val encryptionKey = if (page.encryptionKey == null) "" else "#${page.encryptionKey}"
-                Page(i, imageUrl = page.imageUrl + encryptionKey)
+                val encryptionKey = page.encryptionKey?.let { "#$it" }.orEmpty()
+                Page(i, url = viewToken, imageUrl = page.imageUrl + encryptionKey)
             }
     }
 
-    override fun imageUrlParse(response: Response): String = throw UnsupportedOperationException()
+    override fun getImageRequest(page: Page): Request {
+        val imageHeaders = headersBuilder()
+            .set("Plus-Vw-Token", page.url)
+            .build()
+        return Request.Builder()
+            .url(page.imageUrl!!)
+            .headers(imageHeaders)
+            .cacheControl(DEFAULT_CACHE_CONTROL)
+            .build()
+    }
+
+    private suspend fun getTitleDetails(titleId: String): TitleDetailView {
+        val result = client.get("$API_URL/title_detailV3?title_id=$titleId&clang=$internalLangName", Fetch.XHR)
+            .parseAsProto<MangaPlusResponse>()
+
+        return result.successOrThrow { error ->
+            when {
+                error?.subject == NOT_FOUND_SUBJECT -> intl["title_removed"]
+                !error?.body.isNullOrEmpty() -> error.body
+                else -> intl["unknown_error"]
+            }
+        }.titleDetailView!!
+    }
+
+    private suspend fun titleIdFromChapter(chapterId: String): String? {
+        val result = client.get(mangaViewerUrl(chapterId), Fetch.XHR).parseAsProto<MangaPlusResponse>()
+        return result.success?.mangaViewer?.titleId?.toString()
+    }
+
+    private fun mangaViewerUrl(chapterId: String): HttpUrl = "$API_URL/manga_viewer_v3".toHttpUrl().newBuilder()
+        .addQueryParameter("chapter_id", chapterId)
+        .addQueryParameter("split", if (preferences.splitImages()) "yes" else "no")
+        .addQueryParameter("img_quality", preferences.imageQuality())
+        .addQueryParameter("clang", internalLangName)
+        .build()
+
+    private fun allTitlesV3Url(type: String): String = "$API_URL/title_list/all_v3?type=$type&lang=$internalLangName&clang=$internalLangName"
+
+    private fun List<Title>.filterByLang(): List<Title> = filter { it.titleId != 0 && it.language == internalLangCode }.distinctBy(Title::titleId)
+
+    private fun MangaPlusResponse.successOrThrow(
+        errorMessage: (Popup?) -> String = { it?.body?.takeIf(String::isNotEmpty) ?: intl["unknown_error"] },
+    ): SuccessResult = success ?: throw Exception(errorMessage(error?.langPopup(internalLangCode)))
+
+    // ============================= Preferences ============================
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
-        val qualityPref = ListPreference(screen.context).apply {
+        ListPreference(screen.context).apply {
             key = "${QUALITY_PREF_KEY}_$lang"
             title = intl["image_quality"]
             entries = arrayOf(
@@ -349,78 +317,21 @@ class MangaPlus(
             entryValues = QUALITY_PREF_ENTRY_VALUES
             setDefaultValue(QUALITY_PREF_DEFAULT_VALUE)
             summary = "%s"
-        }
+        }.also(screen::addPreference)
 
-        val splitPref = SwitchPreferenceCompat(screen.context).apply {
+        SwitchPreferenceCompat(screen.context).apply {
             key = "${SPLIT_PREF_KEY}_$lang"
             title = intl["split_double_pages"]
             summary = intl["split_double_pages_summary"]
             setDefaultValue(SPLIT_PREF_DEFAULT_VALUE)
-        }
+        }.also(screen::addPreference)
 
-        val titlePref = SwitchPreferenceCompat(screen.context).apply {
+        SwitchPreferenceCompat(screen.context).apply {
             key = "${SUBTITLE_ONLY_KEY}_$lang"
             title = intl["subtitle_only"]
             summary = intl["subtitle_only_summary"]
             setDefaultValue(SUBTITLE_ONLY_DEFAULT_VALUE)
-        }
-
-        screen.addPreference(qualityPref)
-        screen.addPreference(splitPref)
-        screen.addPreference(titlePref)
-    }
-
-    private fun imageIntercept(chain: Interceptor.Chain): Response {
-        val request = chain.request()
-        val response = chain.proceed(request)
-        val encryptionKey = request.url.fragment
-
-        if (encryptionKey.isNullOrEmpty()) {
-            return response
-        }
-
-        val contentType = response.headers["Content-Type"] ?: "image/jpeg"
-        val image = response.body.bytes().decodeXorCipher(encryptionKey)
-        val body = image.toResponseBody(contentType.toMediaTypeOrNull())
-
-        return response.newBuilder()
-            .body(body)
-            .build()
-    }
-
-    private fun thumbnailIntercept(chain: Interceptor.Chain): Response {
-        val request = chain.request()
-        val response = chain.proceed(request)
-
-        // Check if it is 404 to maintain compatibility when the extension used Weserv.
-        val isBadCode = (response.code == 401 || response.code == 404)
-
-        if (!isBadCode && !request.url.toString().contains(TITLE_THUMBNAIL_PATH)) {
-            return response
-        }
-
-        val titleId = request.url.toString()
-            .substringBefore("/$TITLE_THUMBNAIL_PATH")
-            .substringAfterLast("/")
-            .toInt()
-        val title = titleCache[titleId] ?: return response
-
-        response.close()
-        val thumbnailRequest = GET(title.portraitImageUrl, request.headers)
-        return chain.proceed(thumbnailRequest)
-    }
-
-    private fun ByteArray.decodeXorCipher(key: String): ByteArray {
-        val keyStream = key.chunked(2)
-            .map { it.toInt(16) }
-
-        return mapIndexed { i, byte -> byte.toInt() xor keyStream[i % keyStream.size] }
-            .map(Int::toByte)
-            .toByteArray()
-    }
-
-    private fun Response.asMangaPlusResponse(): MangaPlusResponse = use {
-        json.decodeFromString(body.string())
+        }.also(screen::addPreference)
     }
 
     private fun SharedPreferences.imageQuality(): String = getString("${QUALITY_PREF_KEY}_$lang", QUALITY_PREF_DEFAULT_VALUE)!!
@@ -428,18 +339,16 @@ class MangaPlus(
     private fun SharedPreferences.splitImages(): Boolean = getBoolean("${SPLIT_PREF_KEY}_$lang", SPLIT_PREF_DEFAULT_VALUE)
 
     private fun SharedPreferences.subtitleOnly(): Boolean = getBoolean("${SUBTITLE_ONLY_KEY}_$lang", SUBTITLE_ONLY_DEFAULT_VALUE)
-
-    companion object {
-        const val PREFIX_ID_SEARCH = "id:"
-        const val PREFIX_CHAPTER_ID_SEARCH = "chapter-id:"
-    }
 }
 
 private const val API_URL = "https://jumpg-webapi.tokyo-cdn.com/api"
-private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
-    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/118.0.0.0 Safari/537.36"
 
-private const val LISTING_ITEMS_PER_PAGE = 20
+private val MANGAPLUS_HOSTS = listOf(
+    "mangaplus.shueisha.co.jp",
+    "www.mangaplus.shueisha.co.jp",
+    "jumpg-webapi.tokyo-cdn.com",
+    "www.jumpg-webapi.tokyo-cdn.com",
+)
 
 private const val QUALITY_PREF_KEY = "imageResolution"
 private val QUALITY_PREF_ENTRY_VALUES = arrayOf("low", "high", "super_high")
@@ -452,8 +361,3 @@ private const val SUBTITLE_ONLY_KEY = "subtitleOnly"
 private const val SUBTITLE_ONLY_DEFAULT_VALUE = false
 
 private const val NOT_FOUND_SUBJECT = "Not Found"
-
-private const val TITLE_THUMBNAIL_PATH = "title_thumbnail_portrait_list"
-
-private val ID_SEARCH_PATTERN = "^id:(\\d+)$".toRegex()
-private val CHAPTER_ID_SEARCH_PATTERN = "^chapter-id:(\\d+)$".toRegex()

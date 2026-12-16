@@ -1,132 +1,185 @@
 package eu.kanade.tachiyomi.multisrc.zmanga
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.online.ParsedHttpSource
+import keiyoushi.network.Fetch
+import keiyoushi.network.get
+import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
+import keiyoushi.utils.get
+import keiyoushi.utils.string
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.Request
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
-import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-abstract class ZManga(
-    override val name: String,
-    override val baseUrl: String,
-    override val lang: String,
-    private val dateFormat: SimpleDateFormat = SimpleDateFormat("MMM d, yyyy", Locale.US),
-) : ParsedHttpSource() {
+abstract class ZManga : KeiSource() {
 
-    override val supportsLatest = true
+    protected open val dateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
 
-    protected fun pagePathSegment(page: Int): String = if (page > 1) "page/$page/" else ""
+    // Some sites rename the advanced-search route (e.g. "advance-search").
+    protected open val searchPath = "advanced-search"
 
-    // popular
-    override fun popularMangaRequest(page: Int): Request = GET("$baseUrl/advanced-search/${pagePathSegment(page)}?order=popular")
+    protected open val typeFilterValues = arrayOf(
+        Pair("All", ""),
+        Pair("Manga", "Manga"),
+        Pair("Manhua", "Manhua"),
+        Pair("Manhwa", "Manhwa"),
+        Pair("One-Shot", "One-Shot"),
+        Pair("Doujin", "Doujin"),
+    )
 
-    override fun popularMangaSelector() = "div.flexbox2-item"
+    // ============================== Popular ==============================
 
-    override fun popularMangaFromElement(element: Element): SManga = SManga.create().apply {
-        setUrlWithoutDomain(element.select("div.flexbox2-content a").attr("href"))
-        title = element.select("div.flexbox2-title > span").first()!!.text()
-        thumbnail_url = element.select("img").attr("abs:src")
+    override suspend fun getPopularMangaList(page: Int): MangasPage {
+        val document = client.get("$baseUrl/$searchPath/${pagePathSegment(page)}?order=popular", Fetch.DOCUMENT).asJsoup()
+        val mangas = document.select(popularMangaSelector()).map { element ->
+            popularMangaFromElement(element)
+        }
+        val hasNextPage = document.select(popularMangaNextPageSelector()).isNotEmpty()
+        return MangasPage(mangas, hasNextPage)
     }
 
-    override fun popularMangaNextPageSelector() = "div.pagination .next"
+    open fun popularMangaSelector() = "div.flexbox2-item"
 
-    // latest
-    override fun latestUpdatesRequest(page: Int): Request = GET("$baseUrl/advanced-search/${pagePathSegment(page)}?order=update")
+    open fun popularMangaFromElement(element: Element): SManga = SManga.create().apply {
+        setUrlWithoutDomain(element.select("div.flexbox2-content a").attr("abs:href"))
+        title = element.select("div.flexbox2-title > span").first()!!.text()
+        thumbnailUrl = element.select("img").attr("abs:src")
+    }
 
-    override fun latestUpdatesSelector() = popularMangaSelector()
+    open fun popularMangaNextPageSelector() = "div.pagination .next"
 
-    override fun latestUpdatesFromElement(element: Element): SManga = popularMangaFromElement(element)
+    // ============================== Latest ===============================
 
-    override fun latestUpdatesNextPageSelector() = popularMangaNextPageSelector()
-
-    // search
-    override fun searchMangaRequest(page: Int, query: String, filters: FilterList): Request {
-        var url = "$baseUrl/advanced-search/${pagePathSegment(page)}".toHttpUrl().newBuilder()
-        url.addQueryParameter("title", query)
-        (if (filters.isEmpty()) getFilterList() else filters).forEach { filter ->
-            when (filter) {
-                is AuthorFilter -> {
-                    url.addQueryParameter("author", filter.state)
-                }
-
-                is YearFilter -> {
-                    url.addQueryParameter("yearx", filter.state)
-                }
-
-                is StatusFilter -> {
-                    val status = when (filter.state) {
-                        Filter.TriState.STATE_INCLUDE -> "completed"
-                        Filter.TriState.STATE_EXCLUDE -> "ongoing"
-                        else -> ""
-                    }
-                    url.addQueryParameter("status", status)
-                }
-
-                is TypeFilter -> {
-                    url.addQueryParameter("type", filter.toUriPart())
-                }
-
-                is OrderByFilter -> {
-                    url.addQueryParameter("order", filter.toUriPart())
-                }
-
-                is GenreList -> {
-                    filter.state
-                        .filter { it.state }
-                        .forEach { url.addQueryParameter("genre[]", it.id) }
-                }
-
-                // if site has project page, default value "hasProjectPage" = false
-                is ProjectFilter -> {
-                    if (filter.toUriPart() == "project-filter-on") {
-                        url = "$baseUrl$projectPageString/page/$page".toHttpUrl().newBuilder()
-                    }
-                }
-
-                else -> {}
-            }
+    override suspend fun getLatestMangaList(page: Int): MangasPage {
+        val document = client.get("$baseUrl/$searchPath/${pagePathSegment(page)}?order=update", Fetch.DOCUMENT).asJsoup()
+        val mangas = document.select(latestUpdatesSelector()).map { element ->
+            latestUpdatesFromElement(element)
         }
-        return GET(url.build(), headers)
+        val hasNextPage = document.select(latestUpdatesNextPageSelector()).isNotEmpty()
+        return MangasPage(mangas, hasNextPage)
+    }
+
+    open fun latestUpdatesSelector() = popularMangaSelector()
+
+    open fun latestUpdatesFromElement(element: Element): SManga = popularMangaFromElement(element)
+
+    open fun latestUpdatesNextPageSelector() = popularMangaNextPageSelector()
+
+    // ============================== Search ===============================
+
+    override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
+        val isProjectPage = filters.filterIsInstance<ProjectFilter>().any { it.toUriPart() == "project-filter-on" }
+
+        val document = if (query.isBlank() && isProjectPage) {
+            client.get("$baseUrl$projectPageString/page/$page".toHttpUrl(), Fetch.DOCUMENT).asJsoup()
+        } else {
+            val url = "$baseUrl/$searchPath/${pagePathSegment(page)}".toHttpUrl().newBuilder()
+            url.addQueryParameter("title", query)
+            filters.forEach { filter ->
+                when (filter) {
+                    is AuthorFilter -> {
+                        url.addQueryParameter("author", filter.state)
+                    }
+                    is YearFilter -> {
+                        url.addQueryParameter("yearx", filter.state)
+                    }
+                    is StatusFilter -> {
+                        val status = when (filter.state) {
+                            Filter.TriState.STATE_INCLUDE -> "completed"
+                            Filter.TriState.STATE_EXCLUDE -> "ongoing"
+                            else -> ""
+                        }
+                        url.addQueryParameter("status", status)
+                    }
+                    is TypeFilter -> {
+                        url.addQueryParameter("type", filter.toUriPart())
+                    }
+                    is OrderByFilter -> {
+                        url.addQueryParameter("order", filter.toUriPart())
+                    }
+                    is GenreList -> {
+                        filter.state
+                            .filter { it.state }
+                            .forEach { url.addQueryParameter("genre[]", it.id) }
+                    }
+                    else -> {}
+                }
+            }
+            client.get(url.build(), Fetch.DOCUMENT).asJsoup()
+        }
+        val mangas = document.select(searchMangaSelector()).map { element ->
+            searchMangaFromElement(element)
+        }
+        val hasNextPage = document.select(searchMangaNextPageSelector()).isNotEmpty()
+        return MangasPage(mangas, hasNextPage)
     }
 
     open val projectPageString = "/project-list"
 
-    override fun searchMangaSelector() = popularMangaSelector()
+    open fun searchMangaSelector() = popularMangaSelector()
 
-    override fun searchMangaFromElement(element: Element): SManga = popularMangaFromElement(element)
+    open fun searchMangaFromElement(element: Element): SManga = popularMangaFromElement(element)
 
-    override fun searchMangaNextPageSelector() = popularMangaNextPageSelector()
+    open fun searchMangaNextPageSelector() = popularMangaNextPageSelector()
 
-    // manga details
-    override fun mangaDetailsParse(document: Document): SManga = SManga.create().apply {
-        thumbnail_url = document.select("div.series-thumb img").attr("abs:src")
+    // ============================== Details ==============================
+
+    override suspend fun getMangaUpdate(
+        manga: SManga,
+        chapters: List<SChapter>,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+    ): SMangaUpdate {
+        val document = client.get(baseUrl + manga.url, Fetch.DOCUMENT).asJsoup()
+
+        val updatedManga = mangaDetailsParse(document)
+
+        val updatedChapters = document.select(chapterListSelector()).map { element ->
+            chapterFromElement(element)
+        }
+
+        return SMangaUpdate(updatedManga, updatedChapters)
+    }
+
+    open fun mangaDetailsParse(document: Document): SManga = SManga.create().apply {
+        val thumb = document.select("div.series-thumb img")
+        thumbnailUrl = thumb.attr("data-lazy-src").takeIf { it.isNotBlank() }
+            ?: thumb.attr("abs:src")
         author = document.select(".series-infolist li:contains(Author) span").text()
         artist = document.select(".series-infolist li:contains(Artist) span").text()
         status = parseStatus(document.select(".series-infoz .status").firstOrNull()?.ownText())
         description = document.select("div.series-synops").text()
-        genre = document.select("div.series-genres a").joinToString { it.text() }
+        genres = document.select("div.series-genres a").map { it.text() }
 
         // add series type(manga/manhwa/manhua/other) thinggy to genre
         document.select(seriesTypeSelector).firstOrNull()?.ownText()?.let {
-            if (it.isEmpty().not() && it != "-" && genre!!.contains(it, true).not()) {
-                genre += if (genre!!.isEmpty()) it else ", $it"
+            if (it.isNotEmpty() && it != "-" && genres.none { genre -> genre.contains(it, true) }) {
+                genres = genres + it
             }
         }
 
         // add alternative name to manga description
         document.select(altNameSelector).firstOrNull()?.ownText()?.let {
-            if (it.isBlank().not()) {
-                description = when {
-                    description.isNullOrBlank() -> altName + it
-                    else -> description + "\n\n$altName" + it
+            if (it.isNotEmpty()) {
+                description = if (description.isNullOrEmpty()) {
+                    altName + it
+                } else {
+                    description + "\n\n$altName" + it
                 }
             }
         }
@@ -134,56 +187,73 @@ abstract class ZManga(
 
     open val seriesTypeSelector = "div.block span.type"
     open val altNameSelector = ".series-title span"
-    open val altName = "Alternative Name" + ": "
+    open val altName = "Alternative Name: "
 
-    private fun parseStatus(status: String?) = when {
-        status == null -> SManga.UNKNOWN
-        status.contains("Ongoing", true) -> SManga.ONGOING
-        status.contains("Completed", true) -> SManga.COMPLETED
-        else -> SManga.UNKNOWN
+    // ============================= Chapters ==============================
+
+    // careful not to include download links
+    open fun chapterListSelector() = "ul.series-chapterlist div.flexch-infoz a"
+
+    open fun chapterFromElement(element: Element): SChapter = SChapter.create().apply {
+        setUrlWithoutDomain(element.attr("abs:href"))
+        name = element.select("span").first()!!.ownText()
+        dateUpload = parseDate(element.select("span.date").text())
     }
 
-    private fun parseDate(date: String): Long = try {
-        dateFormat.parse(date)?.time ?: 0
+    protected open fun parseDate(dateString: String): Long = try {
+        LocalDate.parse(dateString, dateFormatter).atStartOfDay(ZoneId.systemDefault()).toEpochSecond() * 1000
     } catch (_: Exception) {
         0L
     }
 
-    // chapters
-    // careful not to include download links
-    override fun chapterListSelector() = "ul.series-chapterlist div.flexch-infoz a"
+    // =============================== Pages ===============================
 
-    override fun chapterFromElement(element: Element): SChapter = SChapter.create().apply {
-        setUrlWithoutDomain(element.attr("href"))
-        name = element.select("span").first()!!.ownText()
-        date_upload = parseDate(element.select("span.date").text())
+    override suspend fun getPageList(chapter: SChapter): List<Page> = pageListParse(client.get(baseUrl + chapter.url, Fetch.DOCUMENT).asJsoup())
+
+    open fun pageListParse(document: Document): List<Page> = document.select("div.reader-area img:not(noscript img)").mapIndexed { i, img ->
+        val urlStr = img.attr("data-lazy-src").ifBlank { img.attr("src") }.replace("\\", "")
+        Page(i, imageUrl = img.attr("src", urlStr).attr("abs:src"))
     }
 
-    // pages
-    override fun pageListParse(document: Document): List<Page> = document.select("div.reader-area img").mapIndexed { i, img ->
-        Page(i, "", img.attr("abs:src"))
-    }
-
-    override fun imageUrlParse(document: Document): String = throw UnsupportedOperationException()
+    // ============================== Filters ==============================
 
     open val hasProjectPage = false
 
-    // filters
+    override val supportsFilterFetching = true
 
-    override fun getFilterList(): FilterList {
+    override suspend fun fetchFilterData(): JsonElement {
+        val document = client.get("$baseUrl/$searchPath/", Fetch.DOCUMENT).asJsoup()
+        return buildJsonArray {
+            document.select("div.custom-checkbox input[name=\"genre[]\"]").forEach { element ->
+                buildJsonObject {
+                    put("id", element.attr("value"))
+                    put("name", element.nextElementSibling()?.text() ?: element.attr("id"))
+                }.let(::add)
+            }
+        }
+    }
+
+    override fun getFilterList(data: JsonElement?): FilterList {
+        val genres = data?.jsonArray?.map {
+            Tag(
+                it["id"]!!.string,
+                it["name"]!!.string,
+            )
+        } ?: emptyList()
+
         val filters = mutableListOf<Filter<*>>(
             Filter.Header("You can combine filter."),
             Filter.Separator(),
             AuthorFilter(),
             YearFilter(),
             StatusFilter(),
-            TypeFilter(),
+            TypeFilter(typeFilterValues),
             OrderByFilter(),
-            GenreList(getGenreList()),
+            GenreList(genres),
         )
         if (hasProjectPage) {
             filters.addAll(
-                mutableListOf<Filter<*>>(
+                listOf(
                     Filter.Separator(),
                     Filter.Header("NOTE: cant be used with other filter!"),
                     Filter.Header("$name Project List page"),
@@ -194,110 +264,16 @@ abstract class ZManga(
         return FilterList(filters)
     }
 
-    protected class ProjectFilter :
-        UriPartFilter(
-            "Filter Project",
-            arrayOf(
-                Pair("Show all manga", ""),
-                Pair("Show only project manga", "project-filter-on"),
-            ),
-        )
+    // ============================= Utilities =============================
 
-    private class AuthorFilter : Filter.Text("Author")
+    protected fun pagePathSegment(page: Int): String = if (page > 1) "page/$page/" else ""
 
-    private class YearFilter : Filter.Text("Year")
-
-    private class StatusFilter : Filter.TriState("Completed")
-
-    private class TypeFilter :
-        UriPartFilter(
-            "Type",
-            arrayOf(
-                Pair("All", ""),
-                Pair("Manga", "Manga"),
-                Pair("Manhua", "Manhua"),
-                Pair("Manhwa", "Manhwa"),
-                Pair("One-Shot", "One-Shot"),
-                Pair("Doujin", "Doujin"),
-            ),
-        )
-    private class OrderByFilter :
-        UriPartFilter(
-            "Order By",
-            arrayOf(
-                Pair("<select>", ""),
-                Pair("A-Z", "title"),
-                Pair("Z-A", "titlereverse"),
-                Pair("Latest Update", "update"),
-                Pair("Latest Added", "latest"),
-                Pair("Popular", "popular"),
-                Pair("Rating", "rating"),
-            ),
-        )
-
-    private fun getGenreList() = listOf(
-        Tag("4-koma", "4-Koma"),
-        Tag("4-koma-comedy", "4-Koma Comedy"),
-        Tag("action", "Action"),
-        Tag("adult", "Adult"),
-        Tag("adventure", "Adventure"),
-        Tag("comedy", "Comedy"),
-        Tag("demons", "Demons"),
-        Tag("drama", "Drama"),
-        Tag("ecchi", "Ecchi"),
-        Tag("fantasy", "Fantasy"),
-        Tag("game", "Game"),
-        Tag("gender-bender", "Gender bender"),
-        Tag("gore", "Gore"),
-        Tag("harem", "Harem"),
-        Tag("historical", "Historical"),
-        Tag("horror", "Horror"),
-        Tag("isekai", "Isekai"),
-        Tag("josei", "Josei"),
-        Tag("loli", "Loli"),
-        Tag("magic", "Magic"),
-        Tag("manga", "Manga"),
-        Tag("manhua", "Manhua"),
-        Tag("manhwa", "Manhwa"),
-        Tag("martial-arts", "Martial Arts"),
-        Tag("mature", "Mature"),
-        Tag("mecha", "Mecha"),
-        Tag("military", "Military"),
-        Tag("monster-girls", "Monster Girls"),
-        Tag("music", "Music"),
-        Tag("mystery", "Mystery"),
-        Tag("one-shot", "One Shot"),
-        Tag("parody", "Parody"),
-        Tag("police", "Police"),
-        Tag("psychological", "Psychological"),
-        Tag("romance", "Romance"),
-        Tag("school", "School"),
-        Tag("school-life", "School Life"),
-        Tag("sci-fi", "Sci-Fi"),
-        Tag("socks", "Socks"),
-        Tag("seinen", "Seinen"),
-        Tag("shoujo", "Shoujo"),
-        Tag("shoujo-ai", "Shoujo Ai"),
-        Tag("shounen", "Shounen"),
-        Tag("shounen-ai", "Shounen Ai"),
-        Tag("slice-of-life", "Slice of Life"),
-        Tag("smut", "Smut"),
-        Tag("sports", "Sports"),
-        Tag("super-power", "Super Power"),
-        Tag("supernatural", "Supernatural"),
-        Tag("survival", "Survival"),
-        Tag("thriller", "Thriller"),
-        Tag("tragedy", "Tragedy"),
-        Tag("vampire", "Vampire"),
-        Tag("webtoons", "Webtoons"),
-        Tag("yuri", "Yuri"),
-    )
-
-    open class UriPartFilter(displayName: String, val vals: Array<Pair<String, String>>) : Filter.Select<String>(displayName, vals.map { it.first }.toTypedArray()) {
-        fun toUriPart() = vals[state].second
+    private fun parseStatus(status: String?): SManga.Status {
+        val lowerCaseStatus = status?.lowercase() ?: return SManga.Status.UNKNOWN
+        return when {
+            lowerCaseStatus.contains("ongoing") -> SManga.Status.ONGOING
+            lowerCaseStatus.contains("completed") -> SManga.Status.COMPLETED
+            else -> SManga.Status.UNKNOWN
+        }
     }
-
-    private class Tag(val id: String, name: String) : Filter.CheckBox(name)
-
-    private class GenreList(genres: List<Tag>) : Filter.Group<Tag>("Genres", genres)
 }

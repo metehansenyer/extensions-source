@@ -1,181 +1,156 @@
 package eu.kanade.tachiyomi.multisrc.masonry
 
-import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.UpdateStrategy
-import eu.kanade.tachiyomi.source.online.ParsedHttpSource
-import eu.kanade.tachiyomi.util.asJsoup
+import keiyoushi.network.Fetch
+import keiyoushi.network.get
+import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.source.model.UpdateStrategy
+import keiyoushi.utils.MarkdownDescription
+import keiyoushi.utils.asJsoup
+import keiyoushi.utils.firstInstance
+import keiyoushi.utils.firstInstanceOrNull
+import keiyoushi.utils.parseAs
+import keiyoushi.utils.toJsonElement
+import keiyoushi.utils.toJsonString
+import kotlinx.serialization.json.JsonElement
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.Request
-import okhttp3.Response
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
-import rx.Observable
-import java.lang.UnsupportedOperationException
 
-abstract class Masonry(
-    override val name: String,
-    override val baseUrl: String,
-    override val lang: String,
-) : ParsedHttpSource() {
+abstract class Masonry : KeiSource() {
 
-    override val supportsLatest = true
+    override val supportsFilterFetching = true
 
-    override fun headersBuilder() = super.headersBuilder()
-        .set("Referer", "$baseUrl/")
+    override suspend fun getPopularMangaList(page: Int): MangasPage = getGridPage(page, "updates", "trending")
 
-    override fun popularMangaRequest(page: Int): Request {
-        val url = when (page) {
-            1 -> baseUrl
-            2 -> "$baseUrl/archive/"
-            else -> "$baseUrl/archive/page/${page - 1}/"
+    override suspend fun getLatestMangaList(page: Int): MangasPage = getGridPage(page, "updates", "newest")
+
+    override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
+        if (query.isNotBlank()) {
+            val url = "$baseUrl/search/post/".toHttpUrl().newBuilder()
+                .addPathSegment(query.trim())
+                .addEncodedPathSegments("mpage/$page/")
+                .build()
+            val document = client.get(url, Fetch.DOCUMENT).asJsoup()
+            val mangas = document.select(".list-gallery:not(.static) figure:not(:has(.icon-play))").mapNotNull(::mangaFromElement)
+            return MangasPage(mangas, document.selectFirst(".pagination-a li.next") != null)
         }
 
-        return GET(url, headers)
+        val tags = filters.firstInstanceOrNull<TagFilter>()?.selected.orEmpty()
+        val content = GridFilter(
+            content = "pix",
+            quality = filters.firstInstance<QualityFilter>().selected,
+            label = tags.joinToString("+").ifEmpty { "0" },
+            ord = filters.firstInstance<OrderFilter>().selected,
+        )
+        return getGridPage(page, content.toJsonString(), "filter")
     }
 
-    override fun popularMangaParse(response: Response): MangasPage {
-        getTags()
-        return super.popularMangaParse(response)
-    }
-
-    override fun popularMangaSelector() = ".list-gallery:not(.static) figure:not(:has(a[href*=/video/]))"
-    override fun popularMangaNextPageSelector() = ".pagination-a li.next"
-
-    override fun popularMangaFromElement(element: Element) = SManga.create().apply {
-        element.selectFirst("a")!!.also {
-            setUrlWithoutDomain(it.absUrl("href"))
-            title = it.attr("title")
+    override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
+        if (url.host.removePrefix("www.") != baseUrl.toHttpUrl().host.removePrefix("www.")) return null
+        val slug = url.pathSegments.singleOrNull { it.isNotEmpty() } ?: return null
+        val document = client.get("$baseUrl/$slug/", Fetch.DOCUMENT).asJsoup()
+        val firstImage = document.selectFirst(".list-gallery a[href^=https://cdn.]") ?: return null
+        return parseMangaDetails(document, SManga.create()).apply {
+            this.url = "/$slug/"
+            title = document.selectFirst("header h1")!!.text()
+            thumbnailUrl = firstImage.selectFirst("img")?.imgAttr()
+            initialized = true
         }
-        thumbnail_url = element.selectFirst("img")?.imgAttr()
     }
 
-    override fun latestUpdatesRequest(page: Int): Request = GET("$baseUrl/updates/sort/newest/mpage/$page/", headers)
+    override suspend fun getMangaUpdate(
+        manga: SManga,
+        chapters: List<SChapter>,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+    ): SMangaUpdate {
+        val document = client.get(getMangaUrl(manga), Fetch.DOCUMENT).asJsoup()
+        return SMangaUpdate(
+            manga = parseMangaDetails(document, manga),
+            chapters = parseChapterList(document, manga),
+        )
+    }
 
-    override fun latestUpdatesParse(response: Response) = popularMangaParse(response)
-    override fun latestUpdatesSelector() = popularMangaSelector()
-    override fun latestUpdatesNextPageSelector() = popularMangaNextPageSelector()
-    override fun latestUpdatesFromElement(element: Element) = popularMangaFromElement(element)
-
-    override fun searchMangaRequest(page: Int, query: String, filters: FilterList): Request = if (query.isNotEmpty()) {
-        val url = "$baseUrl/search/post/".toHttpUrl().newBuilder()
-            .addPathSegment(query.trim())
-            .addEncodedPathSegments("mpage/$page/")
+    protected open fun parseMangaDetails(document: Document, manga: SManga): SManga = SManga.create().apply {
+        document.selectFirst("p.link-btn")?.run {
+            artist = select("a[href*=/model/]").eachText().joinToString()
+            genres = select("a[href*=/tag/]").eachText()
+            author = selectFirst("a")?.text()
+        }
+        description = MarkdownDescription.Builder()
+            .description(document.selectFirst("#content > p"))
             .build()
-
-        GET(url, headers)
-    } else {
-        val tagFilter = filters.filterIsInstance<TagFilter>().firstOrNull()
-        val sortFilter = filters.filterIsInstance<SortFilter>().first()
-
-        val url = baseUrl.toHttpUrl().newBuilder().apply {
-            if (tagFilter == null || tagFilter.selected == "") {
-                addPathSegment("updates")
-                sortFilter.getUriPartIfNeeded("search").also {
-                    if (it.isBlank()) {
-                        addEncodedPathSegments("page/$page/")
-                    } else {
-                        addEncodedPathSegments(it)
-                        addEncodedPathSegments("mpage/$page/")
-                    }
-                }
-            } else {
-                addPathSegment("tag")
-                addPathSegment(tagFilter.selected)
-                sortFilter.getUriPartIfNeeded("tag").also {
-                    if (it.isBlank()) {
-                        addEncodedPathSegments("page/$page/")
-                    } else {
-                        addEncodedPathSegments(it)
-                        addEncodedPathSegments("mpage/$page/")
-                    }
-                }
-            }
-        }.build()
-
-        GET(url, headers)
+        status = SManga.Status.COMPLETED
+        updateStrategy = UpdateStrategy.ONLY_FETCH_ONCE
     }
 
-    private var tags = emptyList<Pair<String, String>>()
-    private var tagsFetchAttempt = 0
+    protected open fun parseChapterList(document: Document, manga: SManga): List<SChapter> = listOf(
+        SChapter.create().apply {
+            name = "Gallery"
+            url = manga.url
+        },
+    )
 
-    private fun getTags() {
-        if (tags.isEmpty() && tagsFetchAttempt < 3) {
-            runCatching {
-                tags = client.newCall(GET("$baseUrl/updates/sort/newest/", headers))
-                    .execute().asJsoup()
-                    .select("#filter-a span:has(> input)")
-                    .mapNotNull {
-                        Pair(
-                            it.select("label").text(),
-                            it.select("input").attr("value"),
-                        )
-                    }.let {
-                        listOf(Pair("", "")) + it
-                    }
-            }
-            tagsFetchAttempt++
+    override suspend fun getPageList(chapter: SChapter): List<Page> {
+        val document = client.get(getChapterUrl(chapter), Fetch.DOCUMENT).asJsoup()
+        return document.select(".list-gallery a[href^=https://cdn.]").mapIndexed { idx, img ->
+            Page(idx, imageUrl = img.absUrl("href"))
         }
     }
 
-    override fun getFilterList(): FilterList {
+    override suspend fun fetchFilterData(): JsonElement = client.get("$baseUrl/sort/newest/", Fetch.DOCUMENT).asJsoup()
+        .select("#filter-a section[data-slot=tags] label")
+        .map { Tag(it.selectFirst(".txt")!!.text(), it.selectFirst("input")!!.attr("value")) }
+        .toJsonElement()
+
+    override fun getFilterList(data: JsonElement?): FilterList {
+        val tags = data?.parseAs<List<Tag>>()
+
         val filters = mutableListOf(
             Filter.Header("Filters ignored with text search"),
             Filter.Separator(),
-            SortFilter(),
+            OrderFilter(),
+            QualityFilter(),
         )
 
-        if (tags.isEmpty()) {
-            filters.add(
-                Filter.Header("Press 'reset' to attempt to load tags"),
-            )
-        } else {
-            filters.add(
-                TagFilter(tags),
-            )
+        if (!tags.isNullOrEmpty()) {
+            filters += TagFilter(tags)
         }
 
         return FilterList(filters)
     }
 
-    override fun searchMangaParse(response: Response) = popularMangaParse(response)
-    override fun searchMangaSelector() = popularMangaSelector()
-    override fun searchMangaNextPageSelector() = popularMangaNextPageSelector()
-    override fun searchMangaFromElement(element: Element) = popularMangaFromElement(element)
+    private suspend fun getGridPage(page: Int, content: String, sort: String): MangasPage {
+        val url = "$baseUrl/gridapi/".toHttpUrl().newBuilder()
+            .addQueryParameter("content", content)
+            .addQueryParameter("sort", sort)
+            .addQueryParameter("mpage", page.toString())
+            .build()
+        val document = client.get(url, Fetch.XHR).asJsoup()
+        val figures = document.select("figure")
+        val mangas = figures.filter { it.selectFirst(".icon-play") == null }.mapNotNull(::mangaFromElement)
+        return MangasPage(mangas, figures.size >= GRID_PAGE_SIZE)
+    }
 
-    override fun mangaDetailsParse(document: Document) = SManga.create().apply {
-        document.selectFirst("p.link-btn")?.run {
-            artist = select("a[href*=/model/]").eachText().joinToString()
-            genre = select("a[href*=/tag/]").eachText().joinToString()
-            author = selectFirst("a")?.text()
+    private fun mangaFromElement(element: Element): SManga? {
+        val link = element.selectFirst("a")!!
+        // Some galleries have no title; the card then shows only the models
+        val name = link.attr("title").ifEmpty { element.select("a[href*=/model/]").eachText().joinToString() }
+            .ifEmpty { return null }
+        return SManga.create().apply {
+            setUrlWithoutDomain(link.absUrl("href"))
+            title = name
+            thumbnailUrl = element.selectFirst("img")?.imgAttr()
         }
-        description = document.selectFirst("#content > p")?.text()
-        status = SManga.COMPLETED
-        update_strategy = UpdateStrategy.ONLY_FETCH_ONCE
     }
-
-    override fun fetchChapterList(manga: SManga): Observable<List<SChapter>> = Observable.just(
-        listOf(
-            SChapter.create().apply {
-                name = "Gallery"
-                url = manga.url
-            },
-        ),
-    )
-
-    override fun chapterListSelector() = throw UnsupportedOperationException()
-    override fun chapterFromElement(element: Element) = throw UnsupportedOperationException()
-
-    override fun pageListParse(document: Document): List<Page> = document.select(".list-gallery a[href^=https://cdn.]").mapIndexed { idx, img ->
-        Page(idx, imageUrl = img.absUrl("href"))
-    }
-
-    override fun imageUrlParse(document: Document) = throw UnsupportedOperationException()
 
     protected fun Element.imgAttr(): String? = when {
         hasAttr("srcset") -> attr("abs:srcset").substringBefore(" ")
@@ -183,5 +158,9 @@ abstract class Masonry(
         hasAttr("data-src") -> attr("abs:data-src")
         hasAttr("data-lazy-src") -> attr("abs:data-lazy-src")
         else -> attr("abs:src")
+    }
+
+    companion object {
+        private const val GRID_PAGE_SIZE = 20
     }
 }

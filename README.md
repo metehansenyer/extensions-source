@@ -11,17 +11,19 @@ A curated collection of manga reader extensions for Mihon and Tachiyomi-based ap
 
 # Installation
 
+> **Note:** Since version 0.2.0 the repository uses the new `index.pb` format and extensions built on extensions-lib 1.6. If you added the repository with the old `index.min.json` link, remove it and add it again with the link below. A recent version of Mihon (or a fork that supports extensions-lib 1.6) is required.
+
 ### Quick Setup
 If you have Mihon installed on your device (alternatively, TachiyomiSY, Komikku, Yokai, TachiyomiJ2K, or TachiyomiAZ), you can easily add this repository by copying and pasting the following link into your browser on your mobile device:
 
 ```
-tachiyomi://add-repo?url=https://raw.githubusercontent.com/metehansenyer/extensions/repo/index.min.json
+tachiyomi://add-repo?url=https://raw.githubusercontent.com/metehansenyer/extensions/repo/index.pb
 ```
 
 ### Manual Setup
 Alternatively, you can manually add the repository by copying and pasting the following URL into the "Add Repository" section of your app:
 ```
-https://raw.githubusercontent.com/metehansenyer/extensions/repo/index.min.json
+https://raw.githubusercontent.com/metehansenyer/extensions/repo/index.pb
 ```
 
 ## Requests

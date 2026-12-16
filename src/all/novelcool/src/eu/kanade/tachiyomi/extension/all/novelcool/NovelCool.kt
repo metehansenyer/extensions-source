@@ -3,50 +3,48 @@ package eu.kanade.tachiyomi.extension.all.novelcool
 import android.content.SharedPreferences
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.POST
-import eu.kanade.tachiyomi.network.asObservableSuccess
-import eu.kanade.tachiyomi.network.interceptor.rateLimit
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
-import eu.kanade.tachiyomi.source.model.MangasPage
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.online.HttpSource
-import eu.kanade.tachiyomi.util.asJsoup
+import keiyoushi.annotation.Source
+import keiyoushi.network.Fetch
+import keiyoushi.network.get
+import keiyoushi.network.post
+import keiyoushi.network.rateLimit
+import keiyoushi.source.KeiSource
+import keiyoushi.source.model.MangasPage
+import keiyoushi.source.model.Page
+import keiyoushi.source.model.SChapter
+import keiyoushi.source.model.SManga
+import keiyoushi.source.model.SMangaUpdate
+import keiyoushi.utils.asJsoup
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
+import keiyoushi.utils.toJsonElement
 import keiyoushi.utils.toJsonRequestBody
-import keiyoushi.utils.tryParse
+import keiyoushi.utils.tryParseDate
+import kotlinx.serialization.json.JsonElement
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
-import okhttp3.Request
+import okhttp3.OkHttpClient
 import okhttp3.Response
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.select.Elements
-import rx.Observable
-import java.text.SimpleDateFormat
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-open class NovelCool(
-    final override val baseUrl: String,
-    final override val lang: String,
-    private val siteLang: String = lang,
-) : HttpSource(),
+@Source
+abstract class NovelCool :
+    KeiSource(),
     ConfigurableSource {
 
-    override val name = "NovelCool"
-
-    override val supportsLatest = true
+    private val siteLang: String get() = if (lang == "pt-BR") "br" else lang
 
     private val apiUrl = "https://api.novelcool.com"
 
-    override val client = network.client.newBuilder()
-        .rateLimit(1)
-        .build()
+    override fun OkHttpClient.Builder.configureClient() = rateLimit(1)
 
     private val pageClient by lazy {
         client.newBuilder()
@@ -56,45 +54,21 @@ open class NovelCool(
 
     private val preference by getPreferencesLazy()
 
-    override fun fetchPopularManga(page: Int): Observable<MangasPage> = when (preference.useAppApi) {
-        true -> client.newCall(commonApiRequest("$apiUrl/elite/hot/", page))
-            .asObservableSuccess()
-            .map(::commonApiResponseParse)
-
-        else -> super.fetchPopularManga(page)
+    override suspend fun getPopularMangaList(page: Int): MangasPage = when (preference.useAppApi) {
+        true -> commonApiRequest("$apiUrl/elite/hot/", page)
+        else -> parseMangasPage(client.get("$baseUrl/category/new_list.html", Fetch.DOCUMENT).asJsoup())
     }
 
-    override fun popularMangaRequest(page: Int): Request = GET("$baseUrl/category/new_list.html", headers)
-
-    override fun popularMangaParse(response: Response): MangasPage {
-        runCatching { fetchGenres() }
-        return parseMangasPage(response.asJsoup())
+    override suspend fun getLatestMangaList(page: Int): MangasPage = when (preference.useAppApi) {
+        true -> commonApiRequest("$apiUrl/elite/latest/", page)
+        else -> parseMangasPage(client.get("$baseUrl/category/latest.html", Fetch.DOCUMENT).asJsoup())
     }
 
-    override fun fetchLatestUpdates(page: Int): Observable<MangasPage> = when (preference.useAppApi) {
-        true -> client.newCall(commonApiRequest("$apiUrl/elite/latest/", page))
-            .asObservableSuccess()
-            .map(::commonApiResponseParse)
+    override suspend fun getSearchMangaList(page: Int, query: String, filters: FilterList): MangasPage {
+        if (preference.useAppApi) {
+            return commonApiRequest("$apiUrl/book/search/", page, query)
+        }
 
-        else -> super.fetchLatestUpdates(page)
-    }
-
-    override fun latestUpdatesRequest(page: Int): Request = GET("$baseUrl/category/latest.html", headers)
-
-    override fun latestUpdatesParse(response: Response): MangasPage {
-        runCatching { fetchGenres() }
-        return parseMangasPage(response.asJsoup())
-    }
-
-    override fun fetchSearchManga(page: Int, query: String, filters: FilterList): Observable<MangasPage> = when (preference.useAppApi) {
-        true -> client.newCall(commonApiRequest("$apiUrl/book/search/", page, query))
-            .asObservableSuccess()
-            .map(::commonApiResponseParse)
-
-        else -> super.fetchSearchManga(page, query, filters)
-    }
-
-    override fun searchMangaRequest(page: Int, query: String, filters: FilterList): Request {
         val url = "$baseUrl/search".toHttpUrl().newBuilder().apply {
             addQueryParameter("name", query.trim())
 
@@ -124,13 +98,7 @@ open class NovelCool(
             addQueryParameter("page", page.toString())
         }.build()
 
-        return GET(url, headers)
-    }
-
-    override fun searchMangaParse(response: Response): MangasPage {
-        val document = response.asJsoup()
-        runCatching { fetchGenres(document) }
-        return parseMangasPage(document)
+        return parseMangasPage(client.get(url, Fetch.DOCUMENT).asJsoup())
     }
 
     private fun parseMangasPage(document: Document): MangasPage {
@@ -138,14 +106,30 @@ open class NovelCool(
             SManga.create().apply {
                 title = element.select(".book-pic").attr("title")
                 setUrlWithoutDomain(element.select("a").attr("href"))
-                thumbnail_url = element.select("img").imgAttr()
+                thumbnailUrl = element.select("img").imgAttr()
             }
         }
         val hasNextPage = document.selectFirst("div.page-nav a div.next") != null
         return MangasPage(mangas, hasNextPage)
     }
 
-    override fun getFilterList(): FilterList {
+    override val supportsFilterFetching get() = !preference.useAppApi
+
+    override suspend fun fetchFilterData(): JsonElement {
+        val document = client.get("$baseUrl/search/", Fetch.DOCUMENT).asJsoup()
+
+        return document.selectFirst(".category-list")
+            ?.select(".category-id-item")
+            .orEmpty()
+            .map { div ->
+                Pair(
+                    div.attr("title"),
+                    div.attr("cate_id"),
+                )
+            }.toJsonElement()
+    }
+
+    override fun getFilterList(data: JsonElement?): FilterList {
         if (preference.useAppApi) {
             return FilterList(Filter.Header("Not supported when using App API"))
         }
@@ -156,97 +140,58 @@ open class NovelCool(
             RatingFilter("Rating", getRatingList()),
         )
 
-        filters += if (genresList.isNotEmpty()) {
-            listOf(
-                GenreFilter("Genres", genresList),
-            )
-        } else {
-            listOf(
-                Filter.Separator(),
-                Filter.Header("Press 'Reset' to attempt to show the genres"),
-            )
+        data?.parseAs<List<Pair<String, String>>>()?.also {
+            filters.add(GenreFilter("Genres", it))
         }
 
         return FilterList(filters)
     }
 
-    private var fetchGenresAttempts = 0
-    private var fetchGenresFailed = false
-    private var genresList: List<Pair<String, String>> = emptyList()
-
-    private fun fetchGenres(document: Document? = null) {
-        if (fetchGenresAttempts < 3 && (genresList.isEmpty() || fetchGenresFailed) && !preference.useAppApi) {
-            val genres = runCatching {
-                if (document == null) {
-                    client.newCall(genresRequest()).execute()
-                        .use { parseGenres(it.asJsoup()) }
-                } else {
-                    parseGenres(document)
-                }
-            }
-
-            fetchGenresFailed = genres.isFailure
-            genresList = genres.getOrNull().orEmpty()
-            fetchGenresAttempts++
-        }
+    override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
+        if (url.host != baseUrl.toHttpUrl().host) return null
+        val segments = url.pathSegments
+        if (segments.size != 2 || segments[0] != "novel" || !segments[1].endsWith(".html")) return null
+        val manga = SManga.create().apply { this.url = "/novel/${segments[1]}" }
+        return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga()
     }
 
-    private fun genresRequest(): Request = GET("$baseUrl/search/", headers)
+    override suspend fun getMangaUpdate(
+        manga: SManga,
+        chapters: List<SChapter>,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+    ): SMangaUpdate {
+        // Sent as built: to requests that look like a browser the site serves /go/rds/ ad redirects instead of chapter links
+        val document = client.get(getMangaUrl(manga), Fetch.NONE).asJsoup()
 
-    private fun parseGenres(document: Document): List<Pair<String, String>> = document.selectFirst(".category-list")
-        ?.select(".category-id-item")
-        .orEmpty()
-        .map { div ->
-            Pair(
-                div.attr("title"),
-                div.attr("cate_id"),
-            )
-        }
-
-    override fun mangaDetailsParse(response: Response): SManga {
-        val document = response.asJsoup()
-        return SManga.create().apply {
+        val details = SManga.create().apply {
+            url = manga.url
             title = document.selectFirst("h1.bookinfo-title")!!.text()
             description = document.selectFirst("div.bk-summary-txt")?.text()
-            genre = document.select(".bookinfo-category-list a").joinToString { it.text() }
+            genres = document.selectFirst(".bk-cates")?.select(".bk-cate-item a[title]")?.map { it.text() }.orEmpty()
             author = document.selectFirst(".bookinfo-author > a")?.attr("title")
-            thumbnail_url = document.selectFirst(".bookinfo-pic-img")?.attr("abs:src")
-            status = document.select(".bookinfo-category-list a").first()?.text().parseStatus()
+            thumbnailUrl = document.selectFirst(".bookinfo-pic-img")?.attr("abs:src")
+            status = when (document.selectFirst(".bk-cate-type1 a")?.attr("abs:href")?.toHttpUrl()?.pathSegments?.last()) {
+                "updated.html" -> SManga.Status.ONGOING
+                "completed.html" -> SManga.Status.COMPLETED
+                else -> SManga.Status.UNKNOWN
+            }
         }
-    }
 
-    private fun String?.parseStatus(): Int {
-        this ?: return SManga.UNKNOWN
-        return when {
-            this.lowercase() in completedStatusList -> SManga.COMPLETED
-            this.lowercase() in ongoingStatusList -> SManga.ONGOING
-            else -> SManga.UNKNOWN
-        }
-    }
-
-    override fun chapterListParse(response: Response): List<SChapter> {
-        val document = response.asJsoup()
-        return document.select(".chapter-item-list a").map { element ->
+        val chapterList = document.select(".chapter-item-list a").map { element ->
             SChapter.create().apply {
                 setUrlWithoutDomain(element.attr("href"))
                 name = element.attr("title")
-                date_upload = element.select(".chapter-item-time").text().parseDate()
+                dateUpload = DATE_FORMATTER.tryParseDate(element.select(".chapter-item-time").text())
             }
         }
+
+        return SMangaUpdate(details, chapterList)
     }
 
-    private fun String.parseDate(): Long = DATE_FORMATTER.tryParse(this)
-
-    override fun fetchPageList(chapter: SChapter): Observable<List<Page>> = pageClient.newCall(pageListRequest(chapter))
-        .asObservableSuccess()
-        .map(::pageListParse)
-
-    override fun pageListRequest(chapter: SChapter): Request = super.pageListRequest(chapter).newBuilder()
-        .addHeader("Referer", baseUrl)
-        .build()
-
-    override fun pageListParse(response: Response): List<Page> {
-        var doc = response.asJsoup()
+    override suspend fun getPageList(chapter: SChapter): List<Page> {
+        // Sent as built, like the manga page above
+        var doc = pageClient.get(getChapterUrl(chapter), Fetch.NONE).asJsoup()
 
         // Chapter pages redirect (HTTP 302) to an intermediate "choose a source" page on a
         // partner domain (e.g. techsmartideas.com). That page contains a.vision-button links
@@ -258,7 +203,7 @@ open class NovelCool(
             val serverHeaders = headers.newBuilder()
                 .set("Referer", doc.baseUri())
                 .build()
-            doc = pageClient.newCall(GET(serverUrl, serverHeaders)).execute().asJsoup()
+            doc = pageClient.get(serverUrl, serverHeaders, Fetch.NONE).asJsoup()
         }
 
         // Parse all_imgs_url from the script using a robust approach: extract the array
@@ -287,8 +232,8 @@ open class NovelCool(
             Page(idx, url = page.attr("value"))
         } ?: emptyList()
 
-    override fun imageUrlParse(response: Response): String {
-        val document = response.asJsoup()
+    override suspend fun getImageUrl(page: Page): String {
+        val document = client.get(page.url, Fetch.NONE).asJsoup()
         return document.select(".mangaread-manga-pic").attr("src")
     }
 
@@ -347,7 +292,7 @@ open class NovelCool(
         )
     }
 
-    private fun commonApiRequest(url: String, page: Int, query: String? = null): Request {
+    private suspend fun commonApiRequest(url: String, page: Int, query: String? = null): MangasPage {
         val payload = NovelCoolBrowsePayload(
             appId = APP_ID,
             lang = siteLang,
@@ -358,13 +303,7 @@ open class NovelCool(
             secret = APP_SECRET,
         )
 
-        return POST(url, headers, payload.toJsonRequestBody())
-    }
-
-    private fun commonApiResponseParse(response: Response): MangasPage {
-        runCatching { fetchGenres() }
-
-        val browse = response.parseAs<NovelCoolBrowseResponse>()
+        val browse = client.post(url, Fetch.XHR, payload.toJsonRequestBody()).parseAs<NovelCoolBrowseResponse>()
         val mangas = browse.list?.map {
             it.toSManga().apply {
                 setUrlWithoutDomain(it.url)
@@ -379,7 +318,7 @@ open class NovelCool(
         private const val APP_SECRET = "c73a8590641781f203660afca1d37ada"
         private const val SIZE = 20
 
-        private val DATE_FORMATTER = SimpleDateFormat("MMM dd, yyyy", Locale.ENGLISH)
+        private val DATE_FORMATTER = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
 
         // Matches any http/https URL inside single or double quotes within the all_imgs_url array.
         // Using the same approach as NineAnime which shares the same image-serving infrastructure.
@@ -388,24 +327,5 @@ open class NovelCool(
         private val JS_REDIRECT_REGEX = Regex("""window\.location\.href\s*=\s*["']([^"']+)["']""")
 
         private const val PREF_API_SEARCH = "pref_use_search_api"
-
-        // copied from Madara
-        private val completedStatusList: Array<String> = arrayOf(
-            "completed",
-            "completo",
-            "completado",
-            "concluído",
-            "concluido",
-            "finalizado",
-            "terminé",
-            "hoàn thành",
-        )
-
-        private val ongoingStatusList: Array<String> = arrayOf(
-            "ongoing", "Продолжается", "updating", "em lançamento", "em lançamento", "em andamento",
-            "em andamento", "en cours", "ativo", "lançando", "Đang Tiến Hành", "devam ediyor",
-            "devam ediyor", "in corso", "in arrivo", "en curso", "en curso", "emision",
-            "curso", "en marcha", "Publicandose", "en emision",
-        )
     }
 }

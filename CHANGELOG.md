@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-16
+
+### Changed
+- Project base updated from [Commit bc30019](https://github.com/keiyoushi/extensions-source/commit/bc300198a7746b21bcf43040da41cfcd7421e1c1) to [Commit 0cafb09](https://github.com/keiyoushi/extensions-source/commit/0cafb090e6b8a3721f7859b9a128f1164eb1a6dd).
+- Extensions are now built against extensions-lib 1.6 with the new `keiyoushi { }` build DSL.
+- The extension repository now publishes `index.pb` and `index.json`; APK and JAR files are uploaded as GitHub releases. The repository link changed from `index.min.json` to `index.pb`.
+- CI workflow and scripts replaced with upstream's (`publish-repo.py`, `find-base-sha.py`, `cleanup-releases.py`), adapted to this repository.
+- 'Vortex Scans' moved from `src/en/arvenscans` to `src/en/vortexscans` (package name unchanged).
+- All version codes set to (previous value + 1).
+
+### Removed
+- Dead or merged sources removed upstream: 'Asura Scans TR', 'Manga Şehri', 'Manga Şehri.net', 'MangaGezgini', 'Rüya Manga.net' (merged into 'Rüya Manga').
+- Libraries and multisrc themes no longer present upstream.
+
+---
+
 ## [0.1.5] - 2026-05-23
 
 ### Changed

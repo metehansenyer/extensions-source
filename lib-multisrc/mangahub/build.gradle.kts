@@ -1,12 +1,12 @@
-import keiyoushi.gradle.extensions.baseVersionCode
-
 plugins {
     alias(kei.plugins.multisrc)
 }
 
-baseVersionCode = 2
+keiyoushi {
+    baseVersionCode = 3
 
-dependencies {
-    //noinspection UseTomlInstead
-    implementation("org.brotli:dec:0.1.2")
+    deeplink {
+        path("/manga/..*")
+        path("/chapter/..*")
+    }
 }

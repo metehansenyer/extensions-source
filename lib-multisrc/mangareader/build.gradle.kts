@@ -1,7 +1,13 @@
-import keiyoushi.gradle.extensions.baseVersionCode
-
 plugins {
     alias(kei.plugins.multisrc)
 }
 
-baseVersionCode = 2
+keiyoushi {
+    baseVersionCode = 3
+
+    deeplink {
+        path("/read/..*")
+        path("/manga/..*")
+        path("/raw-manga/..*")
+    }
+}

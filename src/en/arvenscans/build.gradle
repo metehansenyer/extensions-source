@@ -1,9 +1,0 @@
-ext {
-    extName = 'Vortex Scans'
-    extClass = '.VortexScans'
-    baseUrl = 'https://vortexscans.org'
-    extVersionCode = 3
-    isNsfw = false
-}
-
-apply plugin: "kei.plugins.extension.legacy"
