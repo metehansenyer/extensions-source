@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `lib/` and `lib-multisrc/` now mirror upstream completely, including themes not used by any extension. Only extensions under `src/` are curated. Newly added themes start at `baseVersionCode = 1`.
 
 ### Removed
-- Dead or merged sources removed upstream: 'Asura Scans TR', 'Manga Şehri', 'Manga Şehri.net', 'MangaGezgini', 'Rüya Manga.net' (merged into 'Rüya Manga').
+- Sources removed upstream: 'Asura Scans TR', 'Manga Şehri', 'Manga Şehri.net', 'Rüya Manga.net' (site down) and 'MangaGezgini' (site redirects to another site).
 - Libraries and multisrc themes no longer present upstream (`cookieinterceptor`, `cryptoaes`, `randomua`, `seedrandom`, `zipinterceptor`; `comicaso`, `gmanga`, `gravureblogger`, `hotcomics`, `lectormoe`, `madtheme`, `paprika`, `peachscan`, `scanr`, `spicytheme`, `stalkercms`, `yuyu`).
 
 ---
