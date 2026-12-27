@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.2.1] - 2026-12-27
 
 ### Added
+- Turkish source from upstream: 'OkuScans' (`versionCode = 0`, uses the `duckscans` theme).
 - 15 new multisrc themes from upstream: `balcony`, `blossomscans`, `ddtoon`, `fastscan`, `golgebahcesi`, `hentaireadio`, `holytema`, `kairatoon`, `lezhincomics`, `qtcms`, `qwikkomik`, `spoilerplus`, `vivicomi`, `yomiko`, `zonatmo`.
 
 ### Changed
