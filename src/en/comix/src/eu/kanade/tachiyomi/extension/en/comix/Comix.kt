@@ -422,22 +422,22 @@ abstract class Comix :
         }
 
         val finalChapters = if (shouldDeduplicate) {
-            val chapterMap = LinkedHashMap<Float, SChapter>()
+            val chapterMap = LinkedHashMap<Double, SChapter>()
             deduplicateChapters(chapterMap, filteredChapters)
             chapterMap.values.toList()
         } else {
             filteredChapters
         }
 
-        return finalChapters.sortedByDescending(SChapter::chapterNumber)
+        return finalChapters.sortedByDescending { it.number!! }
     }
 
     private fun deduplicateChapters(
-        chapterMap: LinkedHashMap<Float, SChapter>,
+        chapterMap: LinkedHashMap<Double, SChapter>,
         items: List<SChapter>,
     ) {
         for (ch in items) {
-            val key = ch.chapterNumber
+            val key = ch.number!!
             val current = chapterMap[key]
             if (current == null) {
                 chapterMap[key] = ch
@@ -579,7 +579,7 @@ abstract class Comix :
 
         private const val ENCRYPTED_BODY_VERSION = "3"
 
-        private const val HUB_URL = "https://mycomix.info/"
+        private const val HUB_URL = "https://comix.name/"
         private val SITE_HOSTS = setOf("comix.li", "comix.ws", "comix.st", "comix.to")
         private const val CAPTCHA_REQUIRED = "captcha_required"
         private val KEY_REFUSALS = setOf("key_retired", "invalid_token")

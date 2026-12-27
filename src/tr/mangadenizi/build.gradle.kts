@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "MangaDenizi"
-    versionCode = 3
+    versionCode = 4
     contentWarning = ContentWarning.MIXED
 
     deeplink {

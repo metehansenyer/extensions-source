@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-27
+
+### Added
+- 15 new multisrc themes from upstream: `balcony`, `blossomscans`, `ddtoon`, `fastscan`, `golgebahcesi`, `hentaireadio`, `holytema`, `kairatoon`, `lezhincomics`, `qtcms`, `qwikkomik`, `spoilerplus`, `vivicomi`, `yomiko`, `zonatmo`.
+
+### Changed
+- Project base updated from [Commit 0cafb09](https://github.com/keiyoushi/extensions-source/commit/0cafb090e6b8a3721f7859b9a128f1164eb1a6dd) to [Commit b7e8d35](https://github.com/keiyoushi/extensions-source/commit/b7e8d357b1ede708f592bac9c6256c49302af900).
+- 'Gölge Bahçesi' now uses the `golgebahcesi` theme.
+- Extension icons in the repository index now use the xxxhdpi versions.
+- All version codes set to (previous value + 1).
+
+---
+
 ## [0.2.0] - 2026-12-16
 
 ### Added

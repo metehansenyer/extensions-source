@@ -6,12 +6,12 @@ plugins {
 
 keiyoushi {
     name = "Read Jujutsu Kaisen Manga Online"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
     theme = "mangacatalog"
 
     source {
         lang = "en"
-        baseUrl = "https://ww6.readjujutsukaisen.com"
+        baseUrl = "https://ww7.readjujutsukaisen.com"
     }
 }

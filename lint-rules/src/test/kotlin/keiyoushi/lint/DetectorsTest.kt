@@ -585,6 +585,29 @@ class DetectorsTest {
     }
 
     @Test
+    fun javaUuid() {
+        check(
+            KotlinIdiomDetector.JAVA_UUID,
+            """
+            package test.pkg
+            import java.util.UUID
+            import java.util.UUID.randomUUID
+            import kotlin.uuid.ExperimentalUuidApi
+            import kotlin.uuid.Uuid
+            class Other { fun randomUUID() = ""; fun fromString(s: String) = s }
+            val a = UUID.randomUUID().toString()
+            val b = randomUUID().toString()
+            val c = UUID.fromString("00000000-0000-0000-0000-000000000000")
+            val d = UUID(0L, 0L)
+            val e = UUID.nameUUIDFromBytes(ByteArray(1))
+            val f = Other().randomUUID() + Other().fromString("")
+            @OptIn(ExperimentalUuidApi::class)
+            val g = Uuid.random().toString()
+            """,
+        ).count(4)
+    }
+
+    @Test
     fun pageEmptyUrl() {
         check(
             KotlinIdiomDetector.PAGE_EMPTY_URL,
@@ -802,6 +825,23 @@ class DetectorsTest {
         ).count(1)
     }
 
+    @Test
+    fun modelCreate() {
+        check(
+            SourceDetector.MODEL_CREATE,
+            """
+            package test.pkg
+            import keiyoushi.source.model.*
+            fun f(s: String) {
+                SManga.create().apply { url = s }
+                SChapter.create().apply { name = s }
+                SManga(url = s, title = s)
+                eu.kanade.tachiyomi.source.model.SManga.create()
+            }
+            """,
+        ).count(2)
+    }
+
     // endregion
 
     // region Flow
@@ -956,6 +996,68 @@ class DetectorsTest {
             abstract class KeiSourcePageList { abstract suspend fun getPageList(chapter: SChapter): List<Page> }
             """,
         ).count(1)
+    }
+
+    @Test
+    fun eagerMangaUpdateRequest() {
+        check(
+            FlowDetector.EAGER_UPDATE_REQUEST,
+            sourceHeader + """
+            import kotlinx.coroutines.async
+            import kotlinx.coroutines.coroutineScope
+
+            abstract class Base : KeiSource() {
+                protected suspend fun getDetails(slug: String): SManga = parseDetails(client.get("/m/${'$'}slug"))
+                protected suspend fun fetchChapterList(slug: String): List<SChapter> = parseChapters(client.get("/c/${'$'}slug"))
+                protected fun parseDetails(page: Any): SManga = TODO()
+                protected fun parseChapters(page: Any): List<SChapter> = TODO()
+            }
+            abstract class Local : Base() {
+                override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate {
+                    val chapterList = if (fetchChapters) fetchChapterList(manga.url) else chapters
+                    return SMangaUpdate(manga, chapterList)
+                }
+            }
+            abstract class Inline : Base() {
+                override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean) =
+                    SMangaUpdate(manga, if (fetchChapters) parseChapters(client.get("/c")) else chapters)
+            }
+            abstract class Async : Base() {
+                override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean) = coroutineScope {
+                    val details = if (fetchDetails) async { getDetails(manga.url) } else null
+                    val chapterList = if (!fetchChapters) null else async { fetchChapterList(manga.url) }
+                    SMangaUpdate(manga = { details?.await() ?: manga }, chapters = { chapterList?.await() ?: chapters })
+                }
+            }
+            abstract class Lambdas : Base() {
+                override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean) = SMangaUpdate(
+                    manga = { if (fetchDetails) getDetails(manga.url) else manga },
+                    chapters = chapters@{ if (fetchChapters) fetchChapterList(manga.url) else chapters },
+                )
+            }
+            abstract class Trailing : Base() {
+                override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate {
+                    val page = client.get("/m")
+                    return SMangaUpdate(parseDetails(page)) { if (fetchChapters) fetchChapterList(manga.url) else chapters }
+                }
+            }
+            abstract class SameResponse : Base() {
+                override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate {
+                    val page = client.get("/m")
+                    return SMangaUpdate(parseDetails(page), if (fetchChapters) parseChapters(page) else chapters)
+                }
+            }
+            abstract class Statement : Base() {
+                override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean): SMangaUpdate {
+                    if (fetchChapters) {
+                        val page = client.get("/m")
+                        return SMangaUpdate(parseDetails(page), parseChapters(page))
+                    }
+                    return SMangaUpdate(getDetails(manga.url), chapters)
+                }
+            }
+            """,
+        ).count(4)
     }
 
     // endregion

@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Rüya Manga"
-    versionCode = 2
+    versionCode = 3
     contentWarning = ContentWarning.SAFE
     theme = "madara"
 

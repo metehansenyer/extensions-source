@@ -6,8 +6,8 @@ plugins {
 
 keiyoushi {
     name = "Rolia Scan"
-    versionCode = 0
-    contentWarning = ContentWarning.SAFE
+    versionCode = 1
+    contentWarning = ContentWarning.MIXED
     theme = "mangataro"
 
     source {

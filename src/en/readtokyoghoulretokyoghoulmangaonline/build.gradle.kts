@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Read Tokyo Ghoul Re & Tokyo Ghoul Manga Online"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
     theme = "mangacatalog"
 

@@ -7,5 +7,5 @@ dependencies {
 }
 
 keiyoushi {
-    baseVersionCode = 1
+    baseVersionCode = 2
 }

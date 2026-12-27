@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Paradox Scans"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
     theme = "initmanga"
 

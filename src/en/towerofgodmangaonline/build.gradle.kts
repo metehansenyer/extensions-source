@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Tower Of God Manga Online"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
     theme = "mangacatalog"
 

@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     name = "Ailura Scans"
     theme = "duckscans"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.MIXED
 
     source {

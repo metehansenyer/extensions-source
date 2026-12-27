@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "WebtoonOku"
-    versionCode = 1
+    versionCode = 2
     contentWarning = ContentWarning.SAFE
 
     source {
@@ -15,7 +15,6 @@ keiyoushi {
     }
 
     deeplink {
-        path("/manhwa/..*")
-        path("/..*-chapter-..*")
+        path("/..*")
     }
 }

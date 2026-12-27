@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     name = "Hive Scans"
     pkgName = "en.infernalvoidscans"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
     theme = "iken"
 

@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     name = "Manga Kulesi"
     theme = "uzaymanga"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
 
     source {

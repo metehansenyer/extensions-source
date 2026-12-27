@@ -6,12 +6,12 @@ plugins {
 
 keiyoushi {
     name = "Read Attack on Titan Shingeki no Kyojin Manga"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
     theme = "mangacatalog"
 
     source {
         lang = "en"
-        baseUrl = "https://ww12.readsnk.com"
+        baseUrl = "https://ww13.readsnk.com"
     }
 }

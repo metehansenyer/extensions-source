@@ -7,7 +7,7 @@ plugins {
 keiyoushi {
     name = "Vortex Scans"
     pkgName = "en.arvenscans"
-    versionCode = 4
+    versionCode = 5
     contentWarning = ContentWarning.SAFE
     theme = "iken"
 

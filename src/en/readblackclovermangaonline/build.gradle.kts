@@ -6,12 +6,12 @@ plugins {
 
 keiyoushi {
     name = "Read Black Clover Manga Online"
-    versionCode = 0
+    versionCode = 1
     contentWarning = ContentWarning.SAFE
     theme = "mangacatalog"
 
     source {
         lang = "en"
-        baseUrl = "https://ww10.readblackclover.com"
+        baseUrl = "https://readblackclover.com"
     }
 }
